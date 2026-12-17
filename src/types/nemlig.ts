@@ -70,7 +70,7 @@ export interface Basket {
 
 /** A single bookable delivery timeslot from GetDeliveryDays. */
 export interface DeliveryTimeslot {
-  /** Numeric id passed to reserveTimeslot (distinct from SearchContext.timeslotUtc). */
+  /** Numeric id passed to reserveTimeslot (distinct from the catalog timeslot string). */
   Id?: number;
   Date?: string;
   StartHour?: number;
@@ -171,12 +171,4 @@ export interface OrderDetails {
   Status?: number;
   Notes?: string | null;
   [key: string]: unknown;
-}
-
-/** Context needed to build search requests, derived from the session. */
-export interface SearchContext {
-  deliveryZoneId: string;
-  timeslotUtc: string;
-  timestamp: string;
-  userId: string;
 }

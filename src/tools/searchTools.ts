@@ -15,8 +15,9 @@ export function registerSearchTools(server: McpServer, client: ApiClient): void 
       title: "Search products",
       description:
         "Search the nemlig.com catalog. Returns products with id, name, price, unit and " +
-        "availability for tomorrow at 08:00 UTC. Prices and stock may differ for the selected " +
-        "delivery. Works without login.",
+        "availability. Prices and stock are estimates for tomorrow and may differ by delivery. " +
+        "Use the product id with the basket tools and the product URL with get_product_details. " +
+        "Works without login.",
       inputSchema: searchProductsShape,
     },
     tool("search_products", (args) => searchProducts(client, args)),

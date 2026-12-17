@@ -1,8 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { BASE_URL, GATEWAY_URL } from "../config.js";
-import { fetchSearchContext } from "./settings.js";
 import type { ApiClient } from "./client.js";
 import type { SearchResponse } from "../types/nemlig.js";
+
+interface AppSettings {
+  CombinedProductsAndSitecoreTimestamp?: string;
+}
+
+/** Catalog estimate for tomorrow in UTC, independent of any reserved delivery. */
+function catalogTimeslotUtc(): string {
+  const tomorrow = new Date();
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10).replaceAll("-", "") + "08-60-600";
+}
 
 export interface SearchParams {
   query: string;
@@ -16,7 +26,9 @@ export async function searchProducts(
   client: ApiClient,
   params: SearchParams,
 ): Promise<SearchResponse> {
-  const ctx = await fetchSearchContext(client);
+  const settings = await client.call<AppSettings>(
+    `${BASE_URL}/webapi/v2/AppSettings/Website`,
+  );
   return client.call<SearchResponse>(`${GATEWAY_URL}/searchgateway/api/search`, {
     useCookies: false,
     query: {
@@ -24,10 +36,10 @@ export async function searchProducts(
       take: params.take ?? 20,
       skip: params.skip ?? 0,
       recipeCount: params.recipeCount ?? 3,
-      timestamp: ctx.timestamp,
-      timeslotUtc: ctx.timeslotUtc,
-      deliveryZoneId: ctx.deliveryZoneId,
-      includeFavorites: ctx.userId || undefined,
+      timestamp: settings?.CombinedProductsAndSitecoreTimestamp ?? "",
+      timeslotUtc: catalogTimeslotUtc(),
+      deliveryZoneId: client.session.deliveryZoneId || "1",
+      includeFavorites: client.session.userId || undefined,
     },
   });
 }
@@ -48,8 +60,7 @@ export async function getProductDetails(client: ApiClient, productUrl: string): 
   const path = productUrl.startsWith("http")
     ? productUrl
     : `${BASE_URL}/${productUrl.replace(/^\/+/, "")}`;
-  const ctx = await fetchSearchContext(client);
   return client.call<unknown>(path, {
-    query: { GetAsJson: 1, t: ctx.timeslotUtc || undefined, d: 1 },
+    query: { GetAsJson: 1, t: catalogTimeslotUtc(), d: 1 },
   });
 }
