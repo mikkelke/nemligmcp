@@ -3,8 +3,6 @@ import type { Config } from "../config.js";
 import { NemligHttpError } from "./errors.js";
 import { parseJson, rawRequest, type RawResponse, type RequestOptions } from "./http.js";
 import { Session } from "./session.js";
-import { fetchSearchContext } from "./settings.js";
-import type { SearchContext } from "../types/nemlig.js";
 
 export interface CallOptions extends Omit<RequestOptions, "jar" | "headers"> {
   headers?: Record<string, string>;
@@ -61,10 +59,6 @@ export class ApiClient {
     }
 
     return parseJson<T>(res, url);
-  }
-
-  getSearchContext(): Promise<SearchContext> {
-    return fetchSearchContext(this);
   }
 }
 

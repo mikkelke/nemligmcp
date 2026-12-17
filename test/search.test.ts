@@ -5,6 +5,7 @@ import { searchProducts } from "../src/api/search.js";
 import { BASE_URL, GATEWAY_URL } from "../src/config.js";
 
 it("searches with fresh catalog and session values without loading the homepage", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 31) });
   const client = new ApiClient({ hasCredentials: false });
   t.mock.method(client.session, "ensureSession", async () => {});
   const requests: URL[] = [];
@@ -13,10 +14,8 @@ it("searches with fresh catalog and session values without loading the homepage"
     if (url === `${BASE_URL}/webapi/v2/AppSettings/Website`) {
       return Response.json({ CombinedProductsAndSitecoreTimestamp: String(++version) });
     }
-    const request = new URL(url);
-    requests.push(request);
-    if (request.pathname === "/") return new Response("<!DOCTYPE html>");
-    return Response.json({ Products: { Products: [] } });
+    requests.push(new URL(url));
+    return Response.json({});
   });
 
   await searchProducts(client, { query: "nøddesteg" });
@@ -24,11 +23,10 @@ it("searches with fresh catalog and session values without loading the homepage"
   client.session.userId = "42";
   await searchProducts(client, { query: "vegetarisk julesteg" });
 
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
   assert.equal(requests.length, 2);
   for (const request of requests) {
     assert.equal(request.origin + request.pathname, `${GATEWAY_URL}/searchgateway/api/search`);
-    assert.equal(request.searchParams.get("timeslotUtc"), tomorrow + "08-60-600");
+    assert.equal(request.searchParams.get("timeslotUtc"), "2027010108-60-600");
   }
   const [first, second] = requests.map((request) => request.searchParams);
   assert.equal(first.get("timestamp"), "1");

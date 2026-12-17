@@ -11,7 +11,7 @@ export async function fetchSearchContext(client: ApiClient): Promise<SearchConte
     `${BASE_URL}/webapi/v2/AppSettings/Website`,
   );
 
-  // The gateway requires a future slot for catalog availability. This does not reserve it.
+  // Use tomorrow at 08:00 UTC as a catalog estimate, independent of any reserved delivery.
   const tomorrow = new Date();
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   return {
