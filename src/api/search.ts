@@ -60,17 +60,15 @@ export async function searchProducts(
   let offset = 0;
   let seen = 0;
   do {
-    // Default ranking changes on deep pages. Allow room for the four usual ad cards.
-    const size = Math.min(500, skip + take - seen + 4);
+    // Default ranking changes on deep pages.
+    const size = Math.min(500, skip + take - seen);
     page = await search("v2/web/search/products", offset, size, "popularity");
     if (skip >= page.productsTotalCount || !page.items.length) break;
-    const before = seen;
     for (const { product } of page.items) {
       if (!product) continue;
       if (seen >= skip) products.push(toSearchProduct(product));
-      if (++seen === skip + take) break;
+      seen++;
     }
-    if (seen === before) throw new NemligError("Catalog page contained no products.");
     offset += page.items.length;
   } while (seen < Math.min(page.productsTotalCount, skip + take));
 

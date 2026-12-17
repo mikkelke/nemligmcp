@@ -34,6 +34,8 @@ it("reads product offsets across ads and gateway batches without repeating the f
     assert.ok(size > 0 && size <= 500);
     return { searchResult: { items: items.slice(start, start + Math.min(size, 250)), productsTotalCount: cards.length } };
   });
+  const afterAds = await searchProducts(client, { query: "ost", skip: 7, take: 1, recipeCount: 0 });
+  assert.deepEqual(afterAds.Products?.Products?.map(p => p.Id), [cards[7].product.id]);
   for (const skip of [0, 100, 497, 600, 602, 10000]) {
     const result = await searchProducts(client, { query: "ost", skip, take: 100, recipeCount: 0 });
     assert.equal(result.Products?.NumFound, cards.length);
