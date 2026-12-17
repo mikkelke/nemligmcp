@@ -23,7 +23,6 @@ export interface CallOptions extends Omit<RequestOptions, "jar" | "headers"> {
  */
 export class ApiClient {
   readonly session: Session;
-  private searchContext?: SearchContext;
 
   constructor(config: Config) {
     this.session = new Session(config);
@@ -64,16 +63,8 @@ export class ApiClient {
     return parseJson<T>(res, url);
   }
 
-  /**
-   * The context (timestamp, timeslot, zone, user id) the search gateway requires.
-   * Lazily fetched from app/page settings and cached for the process lifetime —
-   * these change rarely and a stale value only risks a 500 we'd surface anyway.
-   */
-  async getSearchContext(): Promise<SearchContext> {
-    if (!this.searchContext) {
-      this.searchContext = await fetchSearchContext(this);
-    }
-    return this.searchContext;
+  getSearchContext(): Promise<SearchContext> {
+    return fetchSearchContext(this);
   }
 }
 

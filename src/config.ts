@@ -14,9 +14,6 @@ export const GATEWAY_URL = "https://webapi.prod.knl.nemlig.it";
 export const DEFAULT_HEADERS: Record<string, string> = {
   Accept: "application/json, text/plain, */*",
   "Accept-Language": "da-DK,da;q=0.9,en;q=0.8",
-  // A non-browser User-Agent. A browser-like UA causes nemlig.com to route the
-  // homepage through its Queue-it virtual waiting-room (302 -> nemlig.queue-it.net),
-  // which breaks the JSON page-settings fetch. A plain identifier bypasses it.
   "User-Agent": `nemligmcp/${PACKAGE_VERSION} (+https://github.com/mikkelkaas/nemligmcp)`,
   "Device-Size": "desktop",
   Platform: "web",
