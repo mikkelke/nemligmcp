@@ -1,17 +1,28 @@
 import { randomUUID } from "node:crypto";
 import { BASE_URL, GATEWAY_URL } from "../config.js";
+import type { SearchProduct, SearchResponse } from "../types/nemlig.js";
 import type { ApiClient } from "./client.js";
-import type { SearchResponse } from "../types/nemlig.js";
+import { NemligError } from "./errors.js";
 
-interface AppSettings {
-  CombinedProductsAndSitecoreTimestamp?: string;
+const CATALOG = `${GATEWAY_URL}/productbff/api`;
+
+interface Product {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  pricePerUnit?: { value: number };
+  unitOfMeasure?: string;
+  availability: { type: string };
+  isFavorite: boolean;
 }
 
-/** Catalog estimate for tomorrow in UTC, independent of any reserved delivery. */
-function catalogTimeslotUtc(): string {
-  const tomorrow = new Date();
-  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  return tomorrow.toISOString().slice(0, 10).replaceAll("-", "") + "08-60-600";
+interface ProductPage {
+  searchResult: {
+    items: { product?: Product }[];
+    productsTotalCount: number;
+    recipesTotalCount: number;
+  };
 }
 
 export interface SearchParams {
@@ -21,27 +32,61 @@ export interface SearchParams {
   recipeCount?: number;
 }
 
-/** Full catalog search via the search gateway (bearer-only, cookieless host). */
+function searchProduct(p: Product): SearchProduct {
+  return {
+    Id: p.id,
+    Name: p.title,
+    Description: p.description,
+    Url: `/produkt/${p.id}`,
+    Price: p.price / 100,
+    UnitPrice: p.pricePerUnit ? `${p.pricePerUnit.value / 100} kr./${p.unitOfMeasure ?? "stk."}` : undefined,
+    Favorite: p.isFavorite,
+    Availability: {
+      Type: p.availability.type,
+      IsAvailableInStock: p.availability.type === "Available",
+      IsDeliveryAvailable: p.availability.type === "Available",
+    },
+  };
+}
+
 export async function searchProducts(
   client: ApiClient,
-  params: SearchParams,
+  { query, take = 20, skip = 0, recipeCount = 3 }: SearchParams,
 ): Promise<SearchResponse> {
-  const settings = await client.call<AppSettings>(
-    `${BASE_URL}/webapi/v2/AppSettings/Website`,
-  );
-  return client.call<SearchResponse>(`${GATEWAY_URL}/searchgateway/api/search`, {
-    useCookies: false,
-    query: {
-      query: params.query,
-      take: params.take ?? 20,
-      skip: params.skip ?? 0,
-      recipeCount: params.recipeCount ?? 3,
-      timestamp: settings?.CombinedProductsAndSitecoreTimestamp ?? "",
-      timeslotUtc: catalogTimeslotUtc(),
-      deliveryZoneId: client.session.deliveryZoneId || "1",
-      includeFavorites: client.session.userId || undefined,
-    },
-  });
+  const products: Product[] = [];
+  let offset = 0;
+  let total: number;
+  let recipesTotal: number;
+  // The gateway counts ad cards in offsets and reorders deep pages under the default sort.
+  do {
+    // Allow room for the four standard ad cards. Extra cards trigger another batch.
+    const size = Math.min(500, skip + take - products.length + 4);
+    const { searchResult } = await client.call<ProductPage>(`${CATALOG}/v2/web/search/products`, {
+      useCookies: false,
+      query: { query, sort: "popularity", skip: offset, take: size },
+    });
+    total = searchResult.productsTotalCount;
+    recipesTotal = searchResult.recipesTotalCount;
+    for (const item of searchResult.items) {
+      if (item.product) products.push(item.product);
+    }
+    offset += searchResult.items.length;
+    if (searchResult.items.length < size) break;
+  } while (products.length < Math.min(total, skip + take));
+
+  const recipes = recipeCount
+    ? await client.call<{ searchResult: { items: unknown[] } }>(`${CATALOG}/web/search/recipes`, {
+        useCookies: false,
+        query: { query, skip: 0, take: recipeCount },
+      })
+    : undefined;
+  return {
+    Products: { Products: products.slice(skip, skip + take).map(searchProduct), Start: skip, NumFound: total },
+    ProductsNumFound: total,
+    Recipes: recipes?.searchResult.items ?? [],
+    RecipesNumFound: recipesTotal,
+    SearchQuery: query,
+  };
 }
 
 /** Fast autocomplete suggestions + category hints. */
@@ -52,15 +97,17 @@ export async function quickSearch(client: ApiClient, query: string): Promise<unk
   });
 }
 
-/**
- * Product detail page rendered as JSON. `productUrl` is the path/URL from a search
- * result (e.g. "/12345/some-product" or a full nemlig.com URL).
- */
 export async function getProductDetails(client: ApiClient, productUrl: string): Promise<unknown> {
-  const path = productUrl.startsWith("http")
-    ? productUrl
-    : `${BASE_URL}/${productUrl.replace(/^\/+/, "")}`;
-  return client.call<unknown>(path, {
-    query: { GetAsJson: 1, t: catalogTimeslotUtc(), d: 1 },
-  });
+  const url = new URL(productUrl, BASE_URL);
+  const match = url.pathname.match(/^\/(?:(?:produkt\/|[\w-]+-)?(\d+)|(\d+)\/[\w-]+)\/?$/);
+  if (!["www.nemlig.com", "nemlig.com"].includes(url.hostname) || !match) {
+    throw new NemligError("Expected a nemlig.com product URL or product number.");
+  }
+  const id = match[1] ?? match[2];
+  const details = await client.call<{ product?: { id: string } }>(
+    `${CATALOG}/web/productDetails/${id}`,
+    { useCookies: false },
+  );
+  if (details?.product?.id !== id) throw new NemligError(`Product ${id} not found.`);
+  return details;
 }
