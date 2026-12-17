@@ -20,7 +20,7 @@ export const getProductDetailsShape = {
   productUrl: z
     .string()
     .min(1)
-    .describe("Product URL or path from a search result (e.g. '/5012345/oekologisk-letmaelk')."),
+    .describe("Product URL or path from a search result (e.g. '/produkt/5012345')."),
 };
 
 export const getBasketShape = {};

@@ -1,17 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { BASE_URL, GATEWAY_URL } from "../config.js";
+import type { SearchProduct, SearchResponse } from "../types/nemlig.js";
 import type { ApiClient } from "./client.js";
-import type { SearchResponse } from "../types/nemlig.js";
+import { NemligError } from "./errors.js";
 
-interface AppSettings {
-  CombinedProductsAndSitecoreTimestamp?: string;
+const CATALOG = `${GATEWAY_URL}/productbff/api`;
+
+interface Product {
+  id: string;
+  title: string;
+  description: string;
+  price: number;
+  pricePerUnit?: { value: number };
+  unitOfMeasure?: string;
+  availability?: { type: string };
+  isFavorite: boolean;
 }
 
-/** Catalog estimate for tomorrow in UTC, independent of any reserved delivery. */
-function catalogTimeslotUtc(): string {
-  const tomorrow = new Date();
-  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  return tomorrow.toISOString().slice(0, 10).replaceAll("-", "") + "08-60-600";
+interface SearchResult<T> {
+  items: T[];
+  productsTotalCount: number;
+  recipesTotalCount: number;
 }
 
 export interface SearchParams {
@@ -21,27 +30,56 @@ export interface SearchParams {
   recipeCount?: number;
 }
 
-/** Full catalog search via the search gateway (bearer-only, cookieless host). */
+function toSearchProduct(p: Product): SearchProduct {
+  return {
+    Id: p.id, Name: p.title, Url: `/produkt/${p.id}`, Description: p.description,
+    Favorite: p.isFavorite, Availability: p.availability, Price: p.price / 100,
+    UnitPrice: p.pricePerUnit && `${p.pricePerUnit.value / 100} kr./${p.unitOfMeasure ?? "stk."}`,
+    Catalog: p,
+  };
+}
+
+/** Count products separately from ad cards, which consume gateway offsets. */
 export async function searchProducts(
   client: ApiClient,
-  params: SearchParams,
+  { query, take = 20, skip = 0, recipeCount = 3 }: SearchParams,
 ): Promise<SearchResponse> {
-  const settings = await client.call<AppSettings>(
-    `${BASE_URL}/webapi/v2/AppSettings/Website`,
-  );
-  return client.call<SearchResponse>(`${GATEWAY_URL}/searchgateway/api/search`, {
-    useCookies: false,
-    query: {
-      query: params.query,
-      take: params.take ?? 20,
-      skip: params.skip ?? 0,
-      recipeCount: params.recipeCount ?? 3,
-      timestamp: settings?.CombinedProductsAndSitecoreTimestamp ?? "",
-      timeslotUtc: catalogTimeslotUtc(),
-      deliveryZoneId: client.session.deliveryZoneId || "1",
-      includeFavorites: client.session.userId || undefined,
-    },
-  });
+  async function search<T>(path: string, offset: number, size: number, sort?: string) {
+    const response = await client.call<{ searchResult: SearchResult<T> }>(`${CATALOG}/${path}`, {
+      useCookies: false, query: { query, sort, skip: offset, take: size },
+    });
+    const result = response?.searchResult;
+    if (!Array.isArray(result?.items) || !Number.isInteger(result.productsTotalCount)) {
+      throw new NemligError("Invalid catalog search response.");
+    }
+    return result;
+  }
+
+  const products: SearchProduct[] = [];
+  let page: SearchResult<{ product?: Product }>;
+  let offset = 0;
+  let seen = 0;
+  do {
+    // Default ranking changes on deep pages.
+    const size = Math.min(500, skip + take - seen);
+    page = await search("v2/web/search/products", offset, size, "popularity");
+    if (skip >= page.productsTotalCount || !page.items.length) break;
+    for (const { product } of page.items) {
+      if (!product) continue;
+      if (seen >= skip) products.push(toSearchProduct(product));
+      seen++;
+    }
+    offset += page.items.length;
+  } while (seen < Math.min(page.productsTotalCount, skip + take));
+
+  const recipes = recipeCount ? await search("web/search/recipes", 0, recipeCount) : undefined;
+  return {
+    Products: { Products: products, Start: skip, NumFound: page.productsTotalCount },
+    ProductsNumFound: page.productsTotalCount,
+    Recipes: recipes?.items ?? [],
+    RecipesNumFound: page.recipesTotalCount,
+    SearchQuery: query,
+  };
 }
 
 /** Fast autocomplete suggestions + category hints. */
@@ -52,15 +90,18 @@ export async function quickSearch(client: ApiClient, query: string): Promise<unk
   });
 }
 
-/**
- * Product detail page rendered as JSON. `productUrl` is the path/URL from a search
- * result (e.g. "/12345/some-product" or a full nemlig.com URL).
- */
+/** Accept current product paths, legacy slugs, numeric ids and their full URLs. */
 export async function getProductDetails(client: ApiClient, productUrl: string): Promise<unknown> {
-  const path = productUrl.startsWith("http")
-    ? productUrl
-    : `${BASE_URL}/${productUrl.replace(/^\/+/, "")}`;
-  return client.call<unknown>(path, {
-    query: { GetAsJson: 1, t: catalogTimeslotUtc(), d: 1 },
-  });
+  const url = URL.canParse(productUrl, BASE_URL) && new URL(productUrl, BASE_URL);
+  const match = url && url.pathname.match(/^\/(?:(?:produkt\/|[\w-]+-)?(\d+)|(\d+)\/[\w-]+)\/?$/);
+  if (!match || !["www.nemlig.com", "nemlig.com"].includes(url.hostname)) {
+    throw new NemligError("Expected a nemlig.com product URL or product number.");
+  }
+  const id = match[1] ?? match[2];
+  const details = await client.call<{ product?: { id: string } }>(
+    `${CATALOG}/web/productDetails/${id}`,
+    { useCookies: false },
+  );
+  if (details?.product?.id !== id) throw new NemligError(`Product ${id} not found.`);
+  return details;
 }

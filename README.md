@@ -11,9 +11,9 @@ as tools for **product search**, **basket management** and **order history**.
 
 | Tool | What it does |
 |---|---|
-| `search_products` | Full catalog search (name, price, unit, availability, product URL). |
+| `search_products` | Products by popularity. Price in DKK, raw Catalog prices in øre. Offsets exclude ads. Legacy facets and ad fields are omitted. |
 | `quick_search` | Fast autocomplete suggestions + category hints. |
-| `get_product_details` | Detailed info for one product by its URL/path from a search result. |
+| `get_product_details` | Product details by URL, path or number. Raw product prices are in øre (100 øre = 1 DKK). |
 | `get_basket` | Show the current basket (line items + totals). |
 | `add_to_basket` | Add a product at a given quantity. |
 | `set_basket_quantity` | Set a product's absolute quantity (`0` removes it). |
