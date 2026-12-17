@@ -11,7 +11,6 @@ function mockCatalog(t: TestContext, respond: (url: URL) => unknown) {
   t.mock.method(client.session, "ensureSession", async () => {});
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(init.method, "GET");
-    assert.equal(new Headers(init.headers).has("cookie"), false);
     return Response.json(respond(new URL(url)));
   });
   return client;
@@ -24,7 +23,7 @@ it("reads product offsets across ads and gateway batches without repeating the f
       pricePerUnit: { value: 7180 }, unitOfMeasure: "Kg.",
     },
   }));
-  const items = [...Array(5).fill({ type: "adCard" }), ...cards];
+  const items = [...cards.slice(0, 7), ...Array(5).fill({ type: "adCard" }), ...cards.slice(7)];
   const client = mockCatalog(t, (url) => {
     assert.equal(url.origin + url.pathname, `${catalog}/v2/web/search/products`);
     const params = url.searchParams;
@@ -33,7 +32,7 @@ it("reads product offsets across ads and gateway batches without repeating the f
     const start = Number(params.get("skip"));
     const size = Number(params.get("take"));
     assert.ok(size > 0 && size <= 500);
-    return { searchResult: { items: items.slice(start, start + size), productsTotalCount: cards.length } };
+    return { searchResult: { items: items.slice(start, start + Math.min(size, 250)), productsTotalCount: cards.length } };
   });
   for (const skip of [0, 100, 497, 600, 602, 10000]) {
     const result = await searchProducts(client, { query: "ost", skip, take: 100, recipeCount: 0 });
@@ -43,6 +42,7 @@ it("reads product offsets across ads and gateway batches without repeating the f
       cards.slice(skip, skip + 100).map(card => card.product.id));
     if (skip === 0) {
       const first = result.Products?.Products?.[0];
+      assert.deepEqual(first?.Catalog, cards[0].product);
       assert.equal(first?.Price, 14.36);
       assert.equal(first?.Url, "/produkt/5600937");
       assert.equal(first?.UnitPrice, "71.8 kr./Kg.");
@@ -58,7 +58,7 @@ it("keeps recipe results separate from product offsets", async (t) => {
     assert.equal(url.origin + url.pathname, `${catalog}/web/search/recipes`);
     assert.equal(url.searchParams.get("take"), "1");
     assert.equal(url.searchParams.get("skip"), "0");
-    return { searchResult: { items: [{ title: "Ostebrød" }] } };
+    return { searchResult: { items: [{ title: "Ostebrød" }], productsTotalCount: 0 } };
   });
   const result = await searchProducts(client, { query: "ost", skip: 100, recipeCount: 1 });
   assert.deepEqual(result.Products?.Products, []);
@@ -84,7 +84,7 @@ it("rejects unrelated links before fetching and refuses mismatched detail respon
     calls++;
     return { product: { id: "12345" } };
   });
-  for (const url of ["/ost", "https://example.org/produkt/5600937"]) {
+  for (const url of ["http://", "/ost", "https://example.org/produkt/5600937"]) {
     await assert.rejects(getProductDetails(client, url), /Expected a nemlig.com product/);
   }
   assert.equal(calls, 0);

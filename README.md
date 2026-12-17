@@ -11,7 +11,7 @@ as tools for **product search**, **basket management** and **order history**.
 
 | Tool | What it does |
 |---|---|
-| `search_products` | Products by popularity. Prices in DKK. Offsets exclude ads. Legacy facets and ad fields are omitted. |
+| `search_products` | Products by popularity. Price in DKK, raw Catalog prices in øre. Offsets exclude ads. Legacy facets and ad fields are omitted. |
 | `quick_search` | Fast autocomplete suggestions + category hints. |
 | `get_product_details` | Product details by URL, path or number. Raw product prices are in øre (100 øre = 1 DKK). |
 | `get_basket` | Show the current basket (line items + totals). |

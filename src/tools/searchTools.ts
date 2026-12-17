@@ -15,7 +15,7 @@ export function registerSearchTools(server: McpServer, client: ApiClient): void 
       title: "Search products",
       description:
         "Search the nemlig.com catalog. Returns products with id, name, price, unit and " +
-        "availability. Sorted by popularity. Prices (DKK) and stock may vary by delivery. " +
+        "availability. Sorted by popularity. Price in DKK, raw Catalog prices in øre. Stock may vary by delivery. " +
         "Use the product id with the basket tools and the product URL with get_product_details. " +
         "Works without login.",
       inputSchema: searchProductsShape,

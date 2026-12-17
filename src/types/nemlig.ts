@@ -27,7 +27,7 @@ export interface LoginResponse {
   [key: string]: unknown;
 }
 
-/** A single product as returned by the search gateway. */
+/** Search aliases in DKK alongside the raw catalog item with prices in øre. */
 export interface SearchProduct {
   Id?: string;
   Name?: string;
